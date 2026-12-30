@@ -28,23 +28,33 @@ O botão **Painel VCG** (no topo do Interior) abre a página do VCG, e **Painel 
 - Na **Visão geral do VCG**, o bloco **Lançamentos por equipe e tipo** conta o que cada equipe lançou como resultado (venda, novo cliente, incremento, categoria, titularidade, negociação...), **direto da planilha**: vale mesmo sem nenhuma Atividade carregada e respeita o período e a equipe escolhidos. Só aparecem as equipes com resultado; as atualizações cadastrais e as equipes fora do painel ficam de fora e são avisadas embaixo da tabela.
 - Como o lançamento diz a equipe, o resultado só é ligado à visita **da mesma equipe** (mesma matrícula, até 30 dias antes). Lançamentos de equipes fora do painel (ex.: `RIOVCGVENIN-003`) ficam de fora e aparecem na Auditoria.
 - As planilhas de **Atividades** servem às duas: cada página fica só com as atividades das suas equipes (no VCG, tudo o que essas três equipes fazem, inclusive ligações e refeição, entra nos tempos).
-- Cada página guarda os seus dados no navegador separadamente. O VCG aproveita a pasta que você já escolheu no Interior: ao abrir pela primeira vez, basta clicar em **Atualizar** (se o navegador pedir permissão).
+- Cada página guarda os seus dados no navegador separadamente. As duas leem a mesma pasta da Central de links.
 
 ## Como usar (3 passos)
 
 1. Abra o painel (`index.html` com duplo clique, ou o link do GitHub Pages).
-2. Clique em **Carregar pasta** e escolha a pasta onde ficam as planilhas — por exemplo **OneDrive › Cadastro e Venda**. O app procura nela (e nas subpastas) as planilhas de **Atividades** e de **Resultados**, reconhece cada uma sozinho, ignora o que não for uma das duas e cruza tudo pela matrícula.
+2. A pasta é conectada uma vez, na Central de links (veja abaixo). O app acha nela a pasta **Cadastro e Venda** e procura (inclusive nas subpastas) as planilhas de **Atividades** e de **Resultados**, reconhece cada uma sozinho, ignora o que não for uma das duas e cruza tudo pela matrícula.
 3. Use os filtros (período, cidade, equipe, base) e as abas.
 
-**Rotina diária:** o navegador (Chrome/Edge) *lembra a pasta*. No dia seguinte basta abrir o painel: ele já traz o que for novo; se pedir permissão, clique em **Atualizar**. Só são lidas as planilhas **novas ou alteradas** (o app compara nome, tamanho e data de modificação), então a atualização é rápida. Atividades e retornos já carregados são reconhecidos pelo ID e atualizados; nada duplica.
+**Rotina diária:** basta abrir o painel: ele já traz o que for novo; se pedir permissão, clique em **Carregar a pasta** (ou em qualquer lugar da página). Só são lidas as planilhas **novas ou alteradas** (o app compara nome, tamanho e data de modificação), então a atualização é rápida. Atividades e retornos já carregados são reconhecidos pelo ID e atualizados; nada duplica.
 
-**Outras formas de carregar:** arrastar a pasta (ou as planilhas) para a tela; **Adicionar arquivos** para escolher planilhas soltas; **Trocar pasta** para apontar outra.
+**Outras formas de carregar:** arrastar a pasta (ou as planilhas) para a tela, só para aquela leitura; **Adicionar arquivos** para escolher planilhas soltas. Para trocar de pasta, use a Central de links.
 
 **OneDrive.** O painel lê a pasta que o OneDrive *sincroniza no seu computador* (algo como `C:\Users\você\OneDrive\Cadastro e Venda`); ele não acessa o OneDrive pela internet. Se as planilhas estiverem só na nuvem (ícone de nuvem), o Windows baixa cada uma ao ler — funciona, mas pode demorar; para agilizar, clique com o botão direito na pasta → *Sempre manter neste dispositivo*. Planilhas abertas no Excel geram um arquivo temporário `~$...xlsx`, que é ignorado.
 
-**Navegadores.** Chrome e Edge: escolher uma vez e lembrar a pasta. Firefox e Safari: o botão *Carregar pasta* funciona, mas a pasta precisa ser escolhida de novo a cada visita (não permitem lembrar). Se o Chrome recusar uma pasta por ser "do sistema", escolha a subpasta *Cadastro e Venda*.
+**Navegadores.** Chrome e Edge leem a pasta da Central. No Firefox, no Safari ou no arquivo aberto com duplo clique, use **Adicionar arquivos** ou arraste a pasta.
 
 > **Privacidade.** Os arquivos são lidos no navegador; nada é enviado a servidor algum e **nenhum dado de cliente está neste repositório** (`*.xlsx` está no `.gitignore`, exceto os exemplos sintéticos).
+
+## Pasta conectada na Central de links
+
+O painel não tem botão de conectar pasta. A pasta é conectada uma vez, na [Central de links](https://comercialadrclaude-adr.github.io/Central-Comercial/), e vale para todos os painéis do mesmo endereço (Chrome ou Edge).
+
+- **Onde fica:** IndexedDB `aguas_central_pasta` (versão 1), loja `pasta`, chave `raiz`. Não mude esses nomes. A pasta que o painel guardava antes só é usada quando a Central não tem nenhuma.
+- **Qual pasta é lida:** a subpasta com "Cadastro" e "Venda" no nome. A busca olha só o nome das pastas, até 3 níveis abaixo da conectada, e ignora as que começam com ponto. Sem achar, lê a pasta toda.
+- **Permissão:** com "Permitir em todas as visitas" a pasta abre sozinha. Sem isso, aparece o botão "Carregar a pasta", e o primeiro clique em qualquer lugar também carrega.
+- **Data embaixo do nome:** a data de modificação do arquivo mais recente entre os carregados.
+- **Código:** `js/pasta-do-painel.js`, igual em todos os repositórios de painéis. Ao mudar, copie para os outros.
 
 ## O que o painel mostra
 
