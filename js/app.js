@@ -57,7 +57,7 @@
     abertas: new Set(), // equipes com o "+" aberto
     atualizadoEm: null,
     persistente: true,
-    pasta: null, // { handle, nome, ultima } — pasta lembrada (só Chrome/Edge)
+    pasta: null, // { handle, nome, ultima } — pasta da Central de links em uso
   };
 
   // ---------------------------------------------------------------- mensagens
@@ -287,15 +287,8 @@
       }
       if (!versao || versao.v !== VERSAO_DADOS) await CV.store.salvarConfig('versaoDados', { v: VERSAO_DADOS });
       let cfg = await CV.store.lerConfig('pasta');
-      if (!(cfg && cfg.handle) && PAG.herdaPastaDe) {
-        // primeira vez nesta página: aproveita a pasta já escolhida na outra (só a referência; a permissão é pedida no "Atualizar")
-        const outra = await CV.store.lerConfigDe(PAG.herdaPastaDe, 'pasta');
-        if (outra && outra.handle) {
-          cfg = { handle: outra.handle, nome: outra.nome || outra.handle.name, ultima: null };
-          try { await CV.store.salvarConfig('pasta', cfg); } catch (e) { /* vale só nesta sessão */ }
-        }
-      }
-      if (cfg && cfg.handle) estado.pasta = { handle: cfg.handle, nome: cfg.nome || cfg.handle.name, ultima: cfg.ultima || null };
+      if (!(cfg && cfg.handle) && PAG.herdaPastaDe) cfg = await CV.store.lerConfigDe(PAG.herdaPastaDe, 'pasta');
+      if (cfg && cfg.handle) pastaAntiga = cfg.handle;
     } catch (e) {
       estado.persistente = false;
     }
@@ -303,76 +296,42 @@
 
   // ---------------------------------------------------------------- pasta (OneDrive)
 
-  const temSeletorDePasta = () => typeof window.showDirectoryPicker === 'function';
-
-  async function guardarPasta(handle) {
-    estado.pasta = { handle, nome: handle.name, ultima: null };
-    try { await CV.store.salvarConfig('pasta', { handle, nome: handle.name, ultima: null }); } catch (e) { /* vale só nesta sessão */ }
-    atualizarBotoes();
-  }
-
-  /** O navegador lembra a pasta, mas o acesso precisa ser reconfirmado (1 clique) de vez em quando. */
-  async function permissaoDaPasta(pedir) {
-    const h = estado.pasta && estado.pasta.handle;
-    if (!h) return false;
-    const op = { mode: 'read' };
-    try {
-      if (!h.queryPermission) return true;
-      if ((await h.queryPermission(op)) === 'granted') return true;
-      if (pedir && h.requestPermission) return (await h.requestPermission(op)) === 'granted';
-    } catch (e) { /* trata como sem permissão */ }
-    return false;
-  }
+  // A pasta é conectada na Central de links e vale para todos os painéis (js/pasta-do-painel.js).
+  let pastaAntiga = null; // pasta que esta página guardava antes: só reserva, quando a Central não tem nenhuma
+  let primeiraLeitura = true;
+  const faixaPasta = PastaDoPainel.faixa($('mensagens').parentElement);
+  const pastaCentral = PastaDoPainel.liga({
+    painel: 'cadastro_venda',
+    reserva: () => pastaAntiga,
+    estado: faixaPasta.estado,
+    ler: async ({ pasta, nome }) => {
+      const antes = estado.pasta;
+      estado.pasta = { handle: pasta, nome, ultima: antes && antes.nome === nome ? antes.ultima : null };
+      atualizarBotoes();
+      const silencioso = primeiraLeitura;
+      primeiraLeitura = false;
+      await lerPasta(silencioso);
+    },
+  });
 
   async function lerPasta(silencioso) {
-    const h = estado.pasta.handle;
-    let lista;
-    try {
-      lista = await CV.pasta.listarHandle(h);
-    } catch (e) {
-      mensagem('erro', 'Não consegui abrir a pasta “' + estado.pasta.nome + '”: ' + (e && e.message ? e.message : 'erro desconhecido') + '. Ela foi movida, renomeada ou apagada? Use “Trocar pasta”.');
-      return;
-    }
+    const lista = await CV.pasta.listarHandle(estado.pasta.handle); // pasta movida ou apagada: o aviso é da faixa da Central
     await processarItens(lista.itens, { pasta: true, nomePasta: estado.pasta.nome, errosListagem: lista.erros, silencioso });
     estado.pasta.ultima = new Date().toISOString();
-    try { await CV.store.salvarConfig('pasta', { handle: h, nome: estado.pasta.nome, ultima: estado.pasta.ultima }); } catch (e) { /* ok */ }
     atualizarBotoes();
     if (estado.cruzado) renderTudo();
   }
 
-  /** Botão principal: escolhe a pasta (1ª vez) ou atualiza a pasta lembrada. */
-  async function cliquePasta() {
-    if (estado.pasta && temSeletorDePasta()) {
-      if (await permissaoDaPasta(true)) return lerPasta(false);
-      mensagem('aviso', 'Sem permissão para ler a pasta “' + estado.pasta.nome + '”. Clique em “Trocar pasta” e escolha-a novamente.');
-      return undefined;
-    }
-    return escolherPasta();
-  }
-
-  async function escolherPasta() {
-    if (!temSeletorDePasta()) { $('pasta').click(); return; } // Firefox/Safari: seletor simples, sem lembrar
-    let h;
-    try {
-      h = await window.showDirectoryPicker({ id: 'cadastro-venda', mode: 'read' });
-    } catch (e) {
-      if (e && e.name === 'AbortError') return; // o usuário cancelou
-      mensagem('erro', 'Não consegui abrir essa pasta: ' + (e && e.message ? e.message : 'erro desconhecido') + '. Se o navegador recusou por ser uma pasta do sistema, escolha a subpasta “Cadastro e Venda”.');
-      return;
-    }
-    await guardarPasta(h);
-    await lerPasta(false);
+  /** Botão Atualizar (e o da faixa): relê a pasta da Central, pedindo a permissão se precisar. */
+  function cliquePasta() {
+    primeiraLeitura = false;
+    return pastaCentral.carregar();
   }
 
   function atualizarBotoes() {
     const p = estado.pasta;
     const quando = p && p.ultima ? ' · lida em ' + new Date(p.ultima).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
-    const btn = $('btn-pasta');
-    $('rot-pasta').textContent = p && temSeletorDePasta() ? 'Atualizar' : 'Carregar pasta';
-    btn.title = p ? 'Lê só as planilhas novas ou alteradas da pasta “' + p.nome + '”' + quando : 'Escolha a pasta (ex.: OneDrive › Cadastro e Venda) com as planilhas de Atividades e Resultados';
-    $('btn-trocar-pasta').hidden = !(p && temSeletorDePasta());
-    const grande = $('btn-escolher-pasta');
-    grande.textContent = p && temSeletorDePasta() ? 'Atualizar da pasta “' + p.nome + '”' : 'Escolher a pasta (OneDrive)';
+    $('btn-pasta').title = p ? 'Lê só as planilhas novas ou alteradas da pasta “' + p.nome + '”' + quando : 'Lê a pasta conectada na Central de links';
   }
 
   async function limparTudo() {
@@ -702,6 +661,10 @@
     $('btn-pdf').hidden = !temDados;
     $('btn-limpar').hidden = !(temDados || estado.resultados.size || estado.atividades.size);
     atualizarBotoes();
+    // data do arquivo mais recente entre os que estão no painel (a assinatura guarda "caminho|tamanho|data")
+    PastaDoPainel.mostraData('cadastro_venda_' + PAG.id, document.querySelector('.marca h1'), estado.arquivos
+      .filter((x) => x.tipo !== 'ignorado' && x.assinatura)
+      .map((x) => ({ nome: x.nome, modificado: Number(String(x.assinatura).split('|').pop()) })));
     const sub = $('sub-topo');
     if (!temDados) {
       sub.textContent = estado.resultados.size ? 'Faltam as atividades (planilha de Atividades/Cadastral) para cruzar.' : 'Nenhum dado carregado';
@@ -841,7 +804,7 @@
     if (!estado.negociacoes.length) {
       alvo.appendChild(h('p', { class: 'explica' }, h('b', { text: 'Nenhuma negociação de débito nas Atividades carregadas. ' }),
         'Esta aba conta as atividades finalizadas das equipes com “Negociou O Débito?” = Sim e soma o “Valor Total dos Débitos”. Essas colunas vêm na exportação completa do sistema (não na planilha “Cadastrais”): coloque-a na pasta e clique em ',
-        h('b', { text: estado.pasta ? 'Atualizar' : 'Carregar pasta' }), '.'));
+        h('b', { text: 'Atualizar' }), '.'));
       return;
     }
     const lista = negociacoesFiltradas();
@@ -1294,18 +1257,11 @@
 
   function ligarEntrada() {
     const input = $('arquivo');
-    const inputPasta = $('pasta');
     input.addEventListener('change', () => { receberArquivos(input.files); input.value = ''; });
-    inputPasta.addEventListener('change', () => {
-      const itens = CV.pasta.itensDeLista(inputPasta.files);
-      processarItens(itens, { pasta: true, nomePasta: CV.pasta.nomeDaPasta(itens) || 'selecionada' });
-      inputPasta.value = '';
-    });
     $('btn-adicionar').addEventListener('click', () => input.click());
     $('btn-escolher').addEventListener('click', () => input.click());
     $('btn-pasta').addEventListener('click', cliquePasta);
-    $('btn-escolher-pasta').addEventListener('click', cliquePasta);
-    $('btn-trocar-pasta').addEventListener('click', escolherPasta);
+    faixaPasta.botao.addEventListener('click', cliquePasta);
     $('btn-exportar').addEventListener('click', exportarAtual);
     $('btn-pdf').addEventListener('click', () => window.print());
     $('btn-limpar').addEventListener('click', limparTudo);
@@ -1322,25 +1278,15 @@
       if (!dt) return;
       // as entradas só valem durante o evento: captura tudo agora, de forma síncrona
       const itens = Array.from(dt.items || []);
-      const handles = itens.map((i) => (i.getAsFileSystemHandle ? i.getAsFileSystemHandle() : null));
       const entradas = itens.map((i) => (i.webkitGetAsEntry ? i.webkitGetAsEntry() : null)).filter(Boolean);
       const arquivos = Array.from(dt.files || []);
-      if (entradas.some((en) => en.isDirectory)) soltouPasta(handles, entradas);
+      if (entradas.some((en) => en.isDirectory)) soltouPasta(entradas);
       else if (arquivos.length) receberArquivos(arquivos);
     });
   }
 
-  /** Pasta arrastada para a tela. No Chrome/Edge também dá para lembrá-la (handle). */
-  async function soltouPasta(handles, entradas) {
-    try {
-      const resolvidos = (await Promise.all(handles.map((h) => (h ? h.catch(() => null) : null)))).filter(Boolean);
-      const dirs = resolvidos.filter((h) => h.kind === 'directory');
-      if (dirs.length === 1 && entradas.filter((e) => e.isDirectory).length === 1 && resolvidos.length === 1) {
-        await guardarPasta(dirs[0]);
-        await lerPasta(false);
-        return;
-      }
-    } catch (e) { /* cai no caminho sem lembrar a pasta */ }
+  /** Pasta arrastada para a tela: vale só para esta leitura (a pasta fixa é a da Central de links). */
+  async function soltouPasta(entradas) {
     const r = await CV.pasta.listarEntradas(entradas);
     const dir = entradas.find((e) => e.isDirectory);
     await processarItens(r.itens, { pasta: true, nomePasta: dir ? dir.name : 'arrastada', errosListagem: r.erros });
@@ -1356,10 +1302,9 @@
     atualizarBotoes();
     renderTudo();
     window.CV_estado = estado; // útil para depuração no console
-    // pasta lembrada e com acesso ainda válido: já traz o que for novo, sem precisar clicar
-    if (estado.pasta && temSeletorDePasta() && (await permissaoDaPasta(false))) await lerPasta(true);
+    await pastaCentral.iniciar(); // com a permissão salva, já traz o que for novo; sem ela, espera um clique
     if (estado.precisaRelerPasta && !estado.atividades.size) {
-      mensagem('aviso', 'O painel foi atualizado (agora com horários, equipes, cidades, tratativas e negociações). Os dados guardados antes precisam ser lidos de novo: clique em “' + (estado.pasta ? 'Atualizar' : 'Carregar pasta') + '”.');
+      mensagem('aviso', 'O painel foi atualizado (agora com horários, equipes, cidades, tratativas e negociações). Os dados guardados antes precisam ser lidos de novo: clique em “Atualizar”.');
     }
   }
 
